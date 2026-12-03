@@ -1,0 +1,21 @@
+workflows:
+  ios-unsigned-ipa:
+    name: BdsThue iOS IPA Build
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      flutter: stable
+      xcode: latest
+      cocoapods: default
+    scripts:
+      - name: Get Flutter packages
+        script: flutter pub get
+      - name: Build iOS Release (unsigned)
+        script: flutter build ios --release --no-codesign
+      - name: Package .ipa
+        script: |
+          mkdir -p build/ipa/Payload
+          cp -r build/ios/iphoneos/Runner.app build/ipa/Payload/
+          cd build/ipa && zip -r -9 BdsThue-iOS.ipa Payload
+    artifacts:
+      - build/ipa/BdsThue-iOS.ipa
