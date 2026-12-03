@@ -8,6 +8,7 @@ on:
       - 'lib/**'
       - 'ios/**'
       - 'pubspec.yaml'
+      - '.github/workflows/build_ios_ipa.yml'
 
 jobs:
   build_ios_ipa:
@@ -45,4 +46,37 @@ jobs:
         with:
           name: BdsThue-iOS-IPA
           path: build/ipa/BdsThue-iOS.ipa
+          retention-days: 30
+
+  build_ios_simulator:
+    name: Build iOS Simulator .zip (Appetize.io)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter (stable)
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install Flutter dependencies
+        run: flutter pub get
+
+      - name: Build iOS Simulator (.app)
+        run: flutter build ios --simulator --no-codesign
+
+      - name: Package Runner.app into .zip for Appetize.io
+        run: |
+          mkdir -p build/appetize
+          cd build/ios/iphonesimulator
+          zip -r -y -9 ../../../build/appetize/BdsThue-iOS-Simulator.zip Runner.app
+          ls -lh ../../../build/appetize/BdsThue-iOS-Simulator.zip
+
+      - name: Upload Simulator .zip Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BdsThue-iOS-Simulator
+          path: build/appetize/BdsThue-iOS-Simulator.zip
           retention-days: 30
