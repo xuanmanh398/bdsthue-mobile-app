@@ -1,7 +1,7 @@
 name: bdsthue_app
 description: "BdsThue - Ứng dụng quản trị Bất động sản 100% Native giao diện chuẩn Web Mobile"
 publish_to: 'none'
-version: 2.3.1+16
+version: 2.3.4+19
 
 environment:
   sdk: ^3.5.0

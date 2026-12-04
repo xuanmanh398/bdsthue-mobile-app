@@ -336,6 +336,17 @@ class ApiService {
     return _parseResponse(res);
   }
 
+  Future<Map<String, dynamic>> checkThueNhanhPage(int page) async {
+    final uri = Uri.parse(syncUrl).replace(queryParameters: {
+      'action': 'check_page',
+      'page': '$page',
+    });
+    final res = await http
+        .get(uri, headers: _headers())
+        .timeout(const Duration(seconds: 35));
+    return _parseResponse(res);
+  }
+
   Future<Map<String, dynamic>> syncThueNhanhOne({
     required String mode,
     required int propertyId,

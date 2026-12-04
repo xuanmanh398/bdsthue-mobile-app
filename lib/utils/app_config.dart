@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 
 class AppConfig {
   static const String appName = 'BdsThue';
-  static const String version = '2.3.1';
-  static const int buildNumber = 16;
+  static const String version = '2.3.4';
+  static const int buildNumber = 19;
   static const String versionDisplay = 'v$version (build $buildNumber)';
   static const String webBaseUrl = 'http://bdsthue.com';
   static const String mobileApiUrl =
