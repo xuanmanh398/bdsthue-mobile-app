@@ -336,6 +336,28 @@ class ApiService {
     return _parseResponse(res);
   }
 
+  Future<Map<String, dynamic>> syncThueNhanhOne({
+    required String mode,
+    required int propertyId,
+    required Map<String, dynamic> item,
+  }) async {
+    final uri = Uri.parse(syncUrl).replace(queryParameters: {
+      'action': 'sync_one',
+    });
+    final res = await http
+        .post(
+          uri,
+          headers: _headers(),
+          body: jsonEncode({
+            'mode': mode,
+            'propertyId': propertyId,
+            'item': item,
+          }),
+        )
+        .timeout(const Duration(seconds: 60));
+    return _parseResponse(res);
+  }
+
   Future<({PropertyItem item, List<PropertyMedia> media, List<PropertyLegalDoc> legalDocs})>
       getPropertyDetail(int id) async {
     final res = await http

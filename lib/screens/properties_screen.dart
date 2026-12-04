@@ -196,7 +196,17 @@ class _PropertiesScreenState extends State<PropertiesScreen> {
 
   Future<void> _openSyncModal() async {
     int pages = 1;
+    int checkedPages = 0;
     bool busy = false;
+    bool syncingItems = false;
+    bool cancelled = false;
+    int totalTasks = 0;
+    int processedTasks = 0;
+    int insertedCount = 0;
+    int updatedCount = 0;
+    int syncedImages = 0;
+    int failedCount = 0;
+    String statusText = 'Đang kết nối và quét dữ liệu Thuê Nhanh...';
     Map<String, dynamic>? result;
     String? errorMsg;
 
@@ -212,22 +222,158 @@ class _PropertiesScreenState extends State<PropertiesScreen> {
           final newCount = (result?['newCount'] as num?)?.toInt() ?? 0;
           final changedCount = (result?['changedCount'] as num?)?.toInt() ?? 0;
           final isCheckResult = result?['action'] == 'check';
+          final double progress =
+              totalTasks > 0 ? (processedTasks / totalTasks).clamp(0.0, 1.0) : 0.0;
+          final int pct = (progress * 100).round();
 
-          Future<void> run(String mode) async {
+          Future<void> runCheck() async {
             setModal(() {
               busy = true;
+              syncingItems = false;
               errorMsg = null;
+              statusText = 'Đang kết nối và quét $pages trang mới nhất trên Thuê Nhanh...';
             });
             try {
-              final res = await ApiService.instance.syncThueNhanh(mode: mode, pages: pages);
-              setModal(() => result = res);
-              if (mode == 'sync') {
-                _load(reset: true);
-              }
+              final res = await ApiService.instance.syncThueNhanh(mode: 'check', pages: pages);
+              if (!ctx.mounted) return;
+              setModal(() {
+                result = res;
+                checkedPages = pages;
+              });
             } catch (e) {
+              if (!ctx.mounted) return;
               setModal(() => errorMsg = e.toString());
             } finally {
-              setModal(() => busy = false);
+              if (ctx.mounted) {
+                setModal(() => busy = false);
+              }
+            }
+          }
+
+          Future<void> runSync() async {
+            setModal(() {
+              busy = true;
+              syncingItems = false;
+              cancelled = false;
+              errorMsg = null;
+              totalTasks = 0;
+              processedTasks = 0;
+              insertedCount = 0;
+              updatedCount = 0;
+              syncedImages = 0;
+              failedCount = 0;
+              statusText = 'Đang quét danh sách BĐS cần đồng bộ...';
+            });
+            try {
+              Map<String, dynamic> checkRes;
+              if (result != null && result!['action'] == 'check' && checkedPages == pages) {
+                checkRes = result!;
+              } else {
+                checkRes = await ApiService.instance.syncThueNhanh(mode: 'check', pages: pages);
+                checkedPages = pages;
+              }
+
+              final List<Map<String, dynamic>> queue = [];
+              final rawNew = checkRes['newItems'];
+              if (rawNew is List) {
+                for (final it in rawNew) {
+                  if (it is Map) {
+                    queue.add({
+                      'mode': 'insert',
+                      'propertyId': 0,
+                      'item': Map<String, dynamic>.from(it),
+                    });
+                  }
+                }
+              }
+              final rawChanged = checkRes['changedItems'];
+              if (rawChanged is List) {
+                for (final ch in rawChanged) {
+                  if (ch is Map && ch['Source'] is Map) {
+                    queue.add({
+                      'mode': 'update',
+                      'propertyId': (ch['PropertyId'] as num?)?.toInt() ?? 0,
+                      'item': Map<String, dynamic>.from(ch['Source'] as Map),
+                    });
+                  }
+                }
+              }
+
+              if (queue.isEmpty) {
+                if (!ctx.mounted) return;
+                setModal(() {
+                  result = checkRes;
+                  busy = false;
+                });
+                return;
+              }
+
+              if (!ctx.mounted) return;
+              setModal(() {
+                syncingItems = true;
+                totalTasks = queue.length;
+              });
+
+              for (int i = 0; i < queue.length; i++) {
+                if (cancelled || !ctx.mounted) break;
+                final task = queue[i];
+                final itemMap = task['item'] as Map<String, dynamic>;
+                final code = (itemMap['Code'] ?? '#${i + 1}').toString();
+                setModal(() {
+                  statusText = 'Đang đồng bộ mã #$code (${i + 1}/$totalTasks)...';
+                });
+                try {
+                  final oneRes = await ApiService.instance.syncThueNhanhOne(
+                    mode: task['mode'] as String,
+                    propertyId: task['propertyId'] as int,
+                    item: itemMap,
+                  );
+                  if (oneRes['success'] == true) {
+                    if (oneRes['mode'] == 'insert') {
+                      insertedCount++;
+                    } else {
+                      updatedCount++;
+                    }
+                    syncedImages += (oneRes['syncedImages'] as num?)?.toInt() ?? 0;
+                  } else {
+                    failedCount++;
+                  }
+                } catch (_) {
+                  failedCount++;
+                }
+                processedTasks = i + 1;
+                if (ctx.mounted) {
+                  setModal(() {});
+                }
+              }
+
+              final summaryMsg =
+                  '${cancelled ? 'Đã dừng giữa chừng' : 'Đồng bộ hoàn tất'}: '
+                  'Thêm mới $insertedCount căn, cập nhật $updatedCount căn, nạp $syncedImages ảnh'
+                  '${failedCount > 0 ? ' ($failedCount căn lỗi)' : ''}!';
+
+              if (ctx.mounted) {
+                setModal(() {
+                  result = {
+                    'action': 'sync',
+                    'success': true,
+                    'message': summaryMsg,
+                  };
+                  checkedPages = 0;
+                });
+              }
+              _load(reset: true);
+            } catch (e) {
+              if (ctx.mounted) {
+                setModal(() => errorMsg = e.toString());
+              }
+            } finally {
+              if (ctx.mounted) {
+                setModal(() {
+                  busy = false;
+                  syncingItems = false;
+                });
+              }
             }
           }
 
@@ -250,7 +396,7 @@ class _PropertiesScreenState extends State<PropertiesScreen> {
                     ),
                     IconButton(
                       icon: const Icon(Icons.close),
-                      onPressed: () => Navigator.pop(ctx),
+                      onPressed: busy ? null : () => Navigator.pop(ctx),
                     ),
                   ],
                 ),
@@ -264,20 +410,79 @@ class _PropertiesScreenState extends State<PropertiesScreen> {
                       items: const [1, 2, 3, 4, 5]
                           .map((p) => DropdownMenuItem(value: p, child: Text('$p trang')))
                           .toList(),
-                      onChanged: busy ? null : (v) => setModal(() => pages = v ?? 1),
+                      onChanged: busy
+                          ? null
+                          : (v) => setModal(() {
+                                pages = v ?? 1;
+                                checkedPages = 0;
+                              }),
                     ),
                   ],
                 ),
                 const SizedBox(height: 10),
-                if (busy)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 20),
+                if (busy && !syncingItems)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 20),
                     child: Column(
                       children: [
-                        CircularProgressIndicator(color: Color(0xFF059669)),
-                        SizedBox(height: 10),
-                        Text('Đang kết nối và quét dữ liệu Thuê Nhanh...',
-                            style: TextStyle(color: Color(0xFF475569), fontSize: 13)),
+                        const CircularProgressIndicator(color: Color(0xFF059669)),
+                        const SizedBox(height: 10),
+                        Text(statusText,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(color: Color(0xFF475569), fontSize: 13)),
+                      ],
+                    ),
+                  ),
+                if (busy && syncingItems)
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    margin: const EdgeInsets.only(bottom: 12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF8FAFC),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0xFFE2E8F0)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                statusText,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: 13,
+                                  color: Color(0xFF0F172A),
+                                ),
+                              ),
+                            ),
+                            Text(
+                              '$pct%',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 15,
+                                color: Color(0xFF059669),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(999),
+                          child: LinearProgressIndicator(
+                            value: progress,
+                            minHeight: 10,
+                            backgroundColor: const Color(0xFFE2E8F0),
+                            valueColor: const AlwaysStoppedAnimation<Color>(Color(0xFF059669)),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          'Tiến độ: $processedTasks/$totalTasks BĐS • Mới: $insertedCount • Cập nhật: $updatedCount • Ảnh: $syncedImages'
+                          '${failedCount > 0 ? ' • Lỗi: $failedCount' : ''}',
+                          style: const TextStyle(fontSize: 12, color: Color(0xFF475569)),
+                        ),
                       ],
                     ),
                   ),
@@ -318,26 +523,38 @@ class _PropertiesScreenState extends State<PropertiesScreen> {
                       ],
                     ),
                   ),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: busy ? null : () => run('check'),
-                        icon: const Icon(Icons.search_rounded),
-                        label: const Text('Kiểm tra mới'),
+                if (busy && syncingItems)
+                  OutlinedButton.icon(
+                    onPressed: cancelled
+                        ? null
+                        : () => setModal(() {
+                              cancelled = true;
+                              statusText = 'Đang dừng đồng bộ...';
+                            }),
+                    icon: const Icon(Icons.stop_circle_outlined, color: Color(0xFFDC2626)),
+                    label: Text(cancelled ? 'Đang dừng...' : 'Dừng đồng bộ'),
+                  )
+                else
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          onPressed: busy ? null : runCheck,
+                          icon: const Icon(Icons.search_rounded),
+                          label: const Text('Kiểm tra mới'),
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: FilledButton.icon(
-                        style: FilledButton.styleFrom(backgroundColor: const Color(0xFF059669)),
-                        onPressed: busy ? null : () => run('sync'),
-                        icon: const Icon(Icons.sync_rounded),
-                        label: const Text('Đồng bộ ngay'),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: FilledButton.icon(
+                          style: FilledButton.styleFrom(backgroundColor: const Color(0xFF059669)),
+                          onPressed: busy ? null : runSync,
+                          icon: const Icon(Icons.sync_rounded),
+                          label: const Text('Đồng bộ ngay'),
+                        ),
                       ),
-                    ),
-                  ],
-                ),
+                    ],
+                  ),
               ],
             ),
           );
